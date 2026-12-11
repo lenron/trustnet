@@ -62,7 +62,7 @@ if ($q->param){
 		# Save message to contact message table.
 		my $save_contact_response = $dbh->do("INSERT INTO $db_contact_messages_table (ip, message) VALUES (?, ?)", undef, $ip, $sanitized);
 		# Send email to admin.
-		send_email('aaronbreault@gmail.com', $sanitized);
+		send_email('pgo-automatic@pm.me', $sanitized);
 		if ($save_contact_response == 1) {
 			# Run increment command for contacts_on_date (more logic to be added later when we set up site-wide shutdown).
 			$dbh->do("INSERT INTO $contacts_on_date_table (date_contacted, contacts_on_this_date) VALUES (CURRENT_DATE, 1) ON DUPLICATE KEY UPDATE contacts_on_this_date = contacts_on_this_date + 1;", undef);
