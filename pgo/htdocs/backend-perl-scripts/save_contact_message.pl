@@ -42,7 +42,7 @@ if ($q->param){
 	my $contact_message = $hash_ref->{message};
 
 	# Validate message contents: not empty, scalar, bounded length.
-	if (!defined $contact_message || ref($contact_message) || length($contact_message) > $MAX_CONTACT_MESSAGE_CHARS) {
+	if (!defined $contact_message || length($contact_message) == 0 || ref($contact_message) || length($contact_message) > $MAX_CONTACT_MESSAGE_CHARS) {
 		print $q->header();
 		print qq{{"contact_response":"CONTACT_MESSAGE_CONTENTS_INVALID"}};
 		exit(0);
