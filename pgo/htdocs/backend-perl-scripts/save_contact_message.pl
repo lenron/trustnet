@@ -9,7 +9,6 @@ use CGI qw(:standard escapeHTML);
 use DBI;
 use URI::Escape;
 use JSON;
-use HTML::Entities;
 use IPC::Open3 qw(open3);
 use Symbol qw(gensym);
 use File::Temp qw(tempfile);
@@ -49,13 +48,6 @@ if ($q->param){
 		exit(0);
 	}
 
-	# Sanitize inputs for security.
-	#my $sanitized = encode_entities($contact_message);
-	my $sanitized = $contact_message;
-
-
-	add_log_message_with_time_and_ip($sanitized);
-
 	add_log_message_with_time_and_ip("SAVING CONTACT MESSAGE");
 	# Get database handler $dbh by successfully connecting to database.
 	my $dbh = DBI->connect("dbi:MariaDB:$db_name", $db_username, $db_pw);
@@ -73,17 +65,16 @@ if ($q->param){
 	# First check if we need to disallow the contact and ban the ip.
 	my $contacts_today = get_contacts_today_for_ip($dbh, $ip);
 	add_log_message("Contacts today:$contacts_today for IP:$ip");
-	if ($contacts_today >= 5000) { # Nikki limit.
-	#if ($contacts_today >= 5) { # Nikki limit.
+	if ($contacts_today >= 5) { # Nikki limit.
 		# Tell client ip they are contacting too much and are banned for 1 day.
 		print $q->header();
 		print qq{{"contact_response":"CONTACTS_OVER_5"}};
 	} else {
 		# Run the contact.
 		# Save message to contact message table.
-		my $save_contact_response = $dbh->do("INSERT INTO $db_contact_messages_table (ip, message) VALUES (?, ?)", undef, $ip, $sanitized);
+		my $save_contact_response = $dbh->do("INSERT INTO $db_contact_messages_table (ip, message) VALUES (?, ?)", undef, $ip, $contact_message);
 		# Send email to admin.
-		send_email('pgo-automatic@pm.me', $sanitized);
+		send_email('pgo-automatic@pm.me', $contact_message);
 		if ($save_contact_response == 1) {
 			# Run increment command for contacts_on_date (more logic to be added later when we set up site-wide shutdown).
 			$dbh->do("INSERT INTO $contacts_on_date_table (date_contacted, contacts_on_this_date) VALUES (CURRENT_DATE, 1) ON DUPLICATE KEY UPDATE contacts_on_this_date = contacts_on_this_date + 1;", undef);
