@@ -137,10 +137,15 @@
 			// Now that we've cleared the error check, we can proceed with processing the response.
 			// Make a copy of the json extraction.
 			const responseObj = await fetchResponseObject.json();
-			if (responseObj.response) {
-				console.log("Contact message response: " + responseObj.response);
+			console.log("Contact message response: " + responseObj.contact_response);
+			if (responseObj.contact_response === "SUCCESS") {
+				showPage('contact_thanks');
+			}else if (responseObj.contact_response === "CONTACTS_OVER_5") {
+				showPage('too_many_contacts_today');
 			}else{
+				showPage('contact_error');
 				console.log("Contact message return error.");
+				throw Error("Contact Message Error!");
 			}
 		//Can be triggered by: a DNS failure, connection timeout, or the user being offline.
 		} catch (error) { // Catch rejected promise.

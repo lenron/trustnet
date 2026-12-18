@@ -99,6 +99,9 @@
 		hideStaleFlowWarning();
 		deactivateStopNavFlag();
 		hideStopNavWarning();
+		// Clear contact input fields.
+		document.getElementById("captcha_input").value = '';
+		document.getElementById("contact_textarea").value = '';
 	}// resetSecurityAndUI()
 
 	//////////////////////////////////////////////////////////////
@@ -135,8 +138,10 @@
 	function submitContactMessage() {
 		// Extract message from textarea.
 		const contactMessage = document.getElementById('contact_textarea').value;
+		// Send contact message to server.
 		serverSendContactMessage(contactMessage);
-		showPage('contact_thanks');
+		// Clear contact input fields.
+		resetSecurityAndUI();
 	}// submitContactMessage()
 
 	////////////////////////////////////////////////////////////////////

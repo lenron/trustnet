@@ -10,6 +10,10 @@ use DBI;
 use URI::Escape;
 use JSON;
 use HTML::Entities;
+use IPC::Open3 qw(open3);
+use Symbol qw(gensym);
+use File::Temp qw(tempfile);
+
 # Use custom library.
 require "/usr/local/apache2/htdocs/backend-perl-scripts/pgolib.pl";
 
@@ -26,6 +30,9 @@ my $db_pw = get_first_line('/run/secrets/mariadb_pw');
 my $contacts_today_per_ip_table = 'contacts_today_per_ip';
 my $contacts_on_date_table = 'contacts_on_date';
 
+# Set message length limit to ~available space in SQL record.
+my $MAX_CONTACT_MESSAGE_CHARS = 10_000;
+
 # Did CGI catch an HTTP Request object ($q->param)?
 if ($q->param){
 	# CGI term POSTDATA is used to get the entire raw body content (in JSON object form).
@@ -34,8 +41,21 @@ if ($q->param){
 	my $hash_ref = $json->decode($posted_data_in_json_object_form);
 	# Extract values from hash.
 	my $contact_message = $hash_ref->{message};
+
+	# Validate message contents: not empty, scalar, bounded length.
+	if (!defined $contact_message || ref($contact_message) || length($contact_message) > $MAX_CONTACT_MESSAGE_CHARS) {
+		print $q->header();
+		print qq{{"contact_response":"CONTACT_MESSAGE_CONTENTS_INVALID"}};
+		exit(0);
+	}
+
 	# Sanitize inputs for security.
-	my $sanitized = encode_entities($contact_message);
+	#my $sanitized = encode_entities($contact_message);
+	my $sanitized = $contact_message;
+
+
+	add_log_message_with_time_and_ip($sanitized);
+
 	add_log_message_with_time_and_ip("SAVING CONTACT MESSAGE");
 	# Get database handler $dbh by successfully connecting to database.
 	my $dbh = DBI->connect("dbi:MariaDB:$db_name", $db_username, $db_pw);
@@ -53,7 +73,8 @@ if ($q->param){
 	# First check if we need to disallow the contact and ban the ip.
 	my $contacts_today = get_contacts_today_for_ip($dbh, $ip);
 	add_log_message("Contacts today:$contacts_today for IP:$ip");
-	if ($contacts_today >= 5) { # Nikki limit.
+	if ($contacts_today >= 5000) { # Nikki limit.
+	#if ($contacts_today >= 5) { # Nikki limit.
 		# Tell client ip they are contacting too much and are banned for 1 day.
 		print $q->header();
 		print qq{{"contact_response":"CONTACTS_OVER_5"}};
@@ -79,17 +100,47 @@ if ($q->param){
 	}
 }
 
-
-# Send message to inputted email using swaks, smtp.
 sub send_email {
-	my $admin_email = shift; #'aaronbreault@gmail.com';
-	my $sanitized_message = shift;
-	# Read in swaks/proton variables from conf file.
+	my ($admin_email, $message) = @_;
 	my %email_vars = get_email_vars();
-	# Run swaks command from command line. This will run from inside the container.
-	my $std_output_a = `swaks --from $email_vars{username} --to $admin_email --server $email_vars{server} --port $email_vars{port} --auth plain --tls --auth-user '$email_vars{username}' --auth-password '$email_vars{password}' --header 'Subject: PGO Contact Message Received' --body "$sanitized_message"`;
-	# Long output for email report.
-	add_log_message("\nEmail attempt std_out:\n$std_output_a");
+
+	# Write the body to a private temp file. The value handed to swaks is our
+	# own path ("@<file>"), never user-controlled text, so a message starting
+	# with '-' or '@' cannot become an option or a file-read directive.
+	my ($fh, $body_file) = tempfile('pgo-contact-XXXXXX', TMPDIR => 1, UNLINK => 1);
+	binmode $fh, ':encoding(UTF-8)';
+	print {$fh} $message;
+	close $fh;
+
+	# List-form exec: no shell, so $(), backticks, ;, etc. are just bytes.
+	my @cmd = (
+		'swaks',
+		'--from',          $email_vars{username},
+		'--to',            $admin_email,
+		'--server',        $email_vars{server},
+		'--port',          $email_vars{port},
+		'--auth',          'plain',
+		'--tls',
+		'--auth-user',     $email_vars{username},
+		'--auth-password', $email_vars{password},
+		'--header',        'Subject: PGO Contact Message Received',
+		'--body',          '@' . $body_file,
+	);
+
+	my $err = gensym;
+	my $in;
+	my $out;
+	my $pid = eval { open3($in, $out, $err, @cmd) };
+	if ($@) {
+		add_log_message("\nEmail spawn failed: $@");
+		return;
+	}
+	close $in;
+	local $/;
+	my $stdout = <$out> // '';
+	my $stderr = <$err> // '';
+	waitpid($pid, 0);
+	add_log_message("\nEmail attempt std_out:\n$stdout\n$stderr");
 }
 
 # Read in SMTP settings from config file.
