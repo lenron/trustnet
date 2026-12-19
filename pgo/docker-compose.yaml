@@ -5,7 +5,6 @@ services:
     restart: always
     secrets: # Give access to these particular secrets to this container. This will mount the files to /run/secrets
       - email_creds
-      - mariadb_root_pw
       - mariadb_login
       - mariadb_pw
     # Uncomment port on if accessing through localhost, which includes the simple cloudflare tunnel -> pgo setup.
