@@ -44,3 +44,31 @@ CREATE EVENT clear_contactes_today_every_24_hours ON SCHEDULE EVERY 1 DAY STARTS
 -- grant privileges for mariadb-backup. (GRANT ALL doesn't work for these I guess.)
 --GRANT RELOAD, PROCESS ON *.* TO 'chatriwe_admin'@'%';   
 
+
+-- 1) Find the image-created application account: the only non-system user at host '%'.
+SET @app_user := (
+  SELECT User FROM mysql.user
+   WHERE Host = '%'
+     AND User NOT IN ('root', 'mariadb.sys', 'healthcheck')
+   ORDER BY User LIMIT 1
+);
+SELECT @app_user AS app_account_found;   -- should print the username, not NULL
+
+-- 2) Move it to localhost (RENAME keeps the password hash from mariadb_pw).
+SET @s := IF(@app_user IS NULL, 'SELECT NULL',
+  CONCAT('RENAME USER ', QUOTE(@app_user), '@''%'' TO ',
+         QUOTE(@app_user), '@''localhost'''));
+PREPARE stmt FROM @s; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 3) Replace GRANT ALL with DML only on this database.
+SET @s := IF(@app_user IS NULL, 'SELECT NULL',
+  CONCAT('REVOKE ALL PRIVILEGES, GRANT OPTION FROM ',
+         QUOTE(@app_user), '@''localhost'''));
+PREPARE stmt FROM @s; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @s := IF(@app_user IS NULL, 'SELECT NULL',
+  CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE ON `chatriwe_obf`.* TO ',
+         QUOTE(@app_user), '@''localhost'''));
+PREPARE stmt FROM @s; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+FLUSH PRIVILEGES;
